@@ -1,0 +1,140 @@
+{
+  "domain": "ecommerce_product",
+  "description": "Schema for scraped e-commerce product data (electronics/laptops)",
+  "fields": {
+    "id": {
+      "type": "string",
+      "required": true,
+      "description": "Unique identifier for the scraped record"
+    },
+    "sku": {
+      "type": "string",
+      "required": true,
+      "min_length": 3,
+      "max_length": 50
+    },
+    "title": {
+      "type": "string",
+      "required": true,
+      "min_length": 5,
+      "max_length": 500
+    },
+    "brand": {
+      "type": "string",
+      "required": true,
+      "min_length": 1
+    },
+    "price": {
+      "type": "number",
+      "required": true,
+      "min": 0.01,
+      "max": 50000
+    },
+    "original_price": {
+      "type": "number",
+      "required": false,
+      "min": 0.01,
+      "max": 50000
+    },
+    "currency": {
+      "type": "string",
+      "required": true,
+      "allowed_values": ["GBP", "USD", "EUR"]
+    },
+    "category": {
+      "type": "string",
+      "required": true,
+      "allowed_values": ["Laptops", "Desktops", "Tablets", "Monitors", "Accessories", "Components"]
+    },
+    "ram_gb": {
+      "type": "integer",
+      "required": false,
+      "allowed_values": [4, 8, 16, 32, 64, 128],
+      "applies_to": ["Laptops", "Desktops"]
+    },
+    "storage_gb": {
+      "type": "integer",
+      "required": false,
+      "min": 32,
+      "max": 8000,
+      "applies_to": ["Laptops", "Desktops", "Tablets"]
+    },
+    "screen_size_inches": {
+      "type": "number",
+      "required": false,
+      "min": 5,
+      "max": 85,
+      "applies_to": ["Laptops", "Tablets", "Monitors"]
+    },
+    "in_stock": {
+      "type": "boolean",
+      "required": true
+    },
+    "stock_count": {
+      "type": "integer",
+      "required": false,
+      "min": 0
+    },
+    "rating": {
+      "type": "number",
+      "required": false,
+      "min": 0,
+      "max": 5
+    },
+    "review_count": {
+      "type": "integer",
+      "required": false,
+      "min": 0
+    },
+    "description": {
+      "type": "string",
+      "required": false,
+      "max_length": 10000,
+      "unstructured": true
+    },
+    "image_url": {
+      "type": "string",
+      "required": true,
+      "pattern": "^https?://.*\\.(jpg|jpeg|png|webp|gif)(\\?.*)?$"
+    },
+    "product_url": {
+      "type": "string",
+      "required": true,
+      "pattern": "^https?://.*"
+    },
+    "scraped_at": {
+      "type": "datetime",
+      "required": true,
+      "format": "ISO8601"
+    }
+  },
+  "cross_field_rules": [
+    {
+      "rule": "if original_price exists then original_price >= price",
+      "description": "Original price should be higher than sale price"
+    },
+    {
+      "rule": "if in_stock == false then stock_count should be 0 or null",
+      "description": "Out of stock items should have zero stock"
+    },
+    {
+      "rule": "if review_count == 0 then rating should be null",
+      "description": "Cannot have rating without reviews"
+    },
+    {
+      "rule": "if category == 'Laptops' then ram_gb and storage_gb should exist",
+      "description": "Laptops must have specs"
+    },
+    {
+      "rule": "price should be plausible for category (laptops typically £200-5000)",
+      "description": "Price sanity check per category",
+      "severity": "warning"
+    }
+  ],
+  "domain_knowledge": {
+    "laptop_price_range": {"min": 150, "max": 5000, "typical": 800},
+    "laptop_ram_values": [4, 8, 16, 32, 64],
+    "laptop_storage_values": [128, 256, 512, 1000, 2000],
+    "known_brands": ["Apple", "Dell", "HP", "Lenovo", "Asus", "Acer", "Microsoft", "Samsung", "MSI", "Razer"]
+  }
+}

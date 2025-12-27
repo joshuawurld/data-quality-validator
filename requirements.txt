@@ -1,0 +1,15 @@
+# Core dependencies
+pandas>=2.0.0
+numpy>=1.24.0
+
+# Optional: Embedding drift detection
+sentence-transformers>=2.2.0
+
+# Optional: Statistical drift detection
+# evidently>=0.4.0
+
+# Optional: Local LLM support
+# ollama>=0.1.0
+
+# Development
+pytest>=7.0.0

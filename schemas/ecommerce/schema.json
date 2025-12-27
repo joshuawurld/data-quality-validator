@@ -1,0 +1,140 @@
+{
+  "domain": "ecommerce",
+  "description": "Schema for scraped product data from ecommerce sites",
+  "fields": {
+    "id": {
+      "type": "string",
+      "required": true,
+      "description": "Unique product identifier"
+    },
+    "sku": {
+      "type": "string",
+      "required": true,
+      "pattern": "^[A-Z0-9-]{6,20}$",
+      "description": "Stock keeping unit"
+    },
+    "title": {
+      "type": "string",
+      "required": true,
+      "min_length": 3,
+      "max_length": 500
+    },
+    "brand": {
+      "type": "string",
+      "required": false,
+      "min_length": 1,
+      "max_length": 100
+    },
+    "category": {
+      "type": "string",
+      "required": true,
+      "allowed_values": ["Laptops", "Phones", "Tablets", "Monitors", "Accessories", "Audio", "Cameras", "Gaming", "Networking", "Storage"]
+    },
+    "price": {
+      "type": "number",
+      "required": true,
+      "min": 0.01,
+      "max": 100000
+    },
+    "original_price": {
+      "type": "number",
+      "required": false,
+      "min": 0.01,
+      "max": 100000
+    },
+    "currency": {
+      "type": "string",
+      "required": true,
+      "allowed_values": ["GBP", "USD", "EUR"]
+    },
+    "stock_count": {
+      "type": "integer",
+      "required": false,
+      "min": 0,
+      "max": 1000000
+    },
+    "in_stock": {
+      "type": "boolean",
+      "required": true
+    },
+    "rating": {
+      "type": "number",
+      "required": false,
+      "min": 0,
+      "max": 5
+    },
+    "review_count": {
+      "type": "integer",
+      "required": false,
+      "min": 0
+    },
+    "ram_gb": {
+      "type": "integer",
+      "required": false,
+      "min": 1,
+      "max": 1024
+    },
+    "storage_gb": {
+      "type": "integer",
+      "required": false,
+      "min": 1,
+      "max": 100000
+    },
+    "screen_size_inches": {
+      "type": "number",
+      "required": false,
+      "min": 1,
+      "max": 100
+    },
+    "image_url": {
+      "type": "string",
+      "required": false,
+      "pattern": "^https?://.*\\.(jpg|jpeg|png|webp|gif)$"
+    },
+    "product_url": {
+      "type": "string",
+      "required": false
+    },
+    "description": {
+      "type": "string",
+      "required": false,
+      "max_length": 10000,
+      "unstructured": true
+    },
+    "scraped_at": {
+      "type": "datetime",
+      "required": true,
+      "format": "ISO8601"
+    }
+  },
+  "cross_field_rules": [
+    {
+      "type": "conditional_value",
+      "if_field": "stock_count",
+      "if_condition": "equals",
+      "if_value": 0,
+      "then_field": "in_stock",
+      "then_allowed": [false],
+      "message": "Item cannot be in stock when stock_count is 0",
+      "severity": "warning"
+    },
+    {
+      "type": "comparison",
+      "field_a": "price",
+      "operator": "lte",
+      "field_b": "original_price",
+      "message": "Sale price cannot exceed original price",
+      "severity": "warning"
+    },
+    {
+      "type": "conditional_value",
+      "if_field": "review_count",
+      "if_condition": "equals",
+      "if_value": 0,
+      "then_field": "rating",
+      "then_allowed": ["null", 0],
+      "message": "Cannot have rating without reviews",
+      "severity": "warning"
+    }
+  ]
+}

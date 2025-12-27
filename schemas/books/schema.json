@@ -1,0 +1,117 @@
+{
+  "domain": "books",
+  "description": "Schema for scraped book data from online retailers",
+  "fields": {
+    "id": {
+      "type": "string",
+      "required": true,
+      "description": "Unique identifier for the scraped record"
+    },
+    "title": {
+      "type": "string",
+      "required": true,
+      "min_length": 1,
+      "max_length": 500
+    },
+    "author": {
+      "type": "string",
+      "required": true,
+      "min_length": 1
+    },
+    "price": {
+      "type": "number",
+      "required": true,
+      "min": 0.01,
+      "max": 5000,
+      "currency_field": "currency"
+    },
+    "currency": {
+      "type": "string",
+      "required": true,
+      "allowed_values": ["GBP", "USD", "EUR"]
+    },
+    "year_published": {
+      "type": "integer",
+      "required": true,
+      "min": 1450,
+      "max": "current_year + 1"
+    },
+    "pages": {
+      "type": "integer",
+      "required": false,
+      "min": 1,
+      "max": 10000
+    },
+    "isbn": {
+      "type": "string",
+      "required": true,
+      "pattern": "^(\\d{10}|\\d{13})$"
+    },
+    "genre": {
+      "type": "string",
+      "required": true,
+      "allowed_values": ["Fiction", "Non-Fiction", "Science Fiction", "Fantasy", "Mystery", "Romance", "Biography", "History", "Science", "Self-Help", "Children", "Young Adult", "Horror", "Thriller"]
+    },
+    "rating": {
+      "type": "number",
+      "required": false,
+      "min": 0,
+      "max": 5
+    },
+    "rating_count": {
+      "type": "integer",
+      "required": false,
+      "min": 0
+    },
+    "in_stock": {
+      "type": "boolean",
+      "required": true
+    },
+    "description": {
+      "type": "string",
+      "required": false,
+      "max_length": 5000,
+      "unstructured": true
+    },
+    "scraped_at": {
+      "type": "datetime",
+      "required": true,
+      "format": "ISO8601"
+    }
+  },
+  "cross_field_rules": [
+    {
+      "type": "conditional_value",
+      "if_field": "rating_count",
+      "if_condition": "equals",
+      "if_value": 0,
+      "then_field": "rating",
+      "then_allowed": ["null", 0],
+      "message": "Cannot have a rating without any reviews",
+      "severity": "warning"
+    },
+    {
+      "type": "conditional_required",
+      "if_field": "in_stock",
+      "if_value": true,
+      "then_required": "price",
+      "message": "Price is required when item is in stock",
+      "severity": "warning"
+    }
+  ],
+  "semantic_examples": {
+    "good": [
+      "A gripping tale of mystery and suspense that keeps you turning pages until the very end.",
+      "This comprehensive guide covers everything from basic concepts to advanced techniques.",
+      "An epic fantasy adventure spanning three generations of a noble family.",
+      "A heartwarming story of friendship, love, and redemption set in post-war England."
+    ],
+    "bad": [
+      "Book description",
+      "No description available",
+      "See product details",
+      "Click here for more information",
+      "Description pending review"
+    ]
+  }
+}
