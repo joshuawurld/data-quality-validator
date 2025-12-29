@@ -46,10 +46,11 @@ class ValidationPipeline:
     - L8: LLM classifier (optional)
     """
     
-    def __init__(self, schema_path: str, enable_ml: bool = False):
+    def __init__(self, schema_path: str, enable_ml: bool = False, enable_llm: bool = False, llm_model: str = None, llm_provider: str = None):
         self.schema = self._load_schema(schema_path)
         self.domain = self.schema.get("domain", "unknown")
         self.enable_ml = enable_ml
+        self.enable_llm = enable_llm
         
         # Initialize core validators (always available)
         self.rule_validator = RuleValidator(self.schema, {})
@@ -73,8 +74,12 @@ class ValidationPipeline:
                         good_examples=semantic_examples.get("good", []),
                         bad_examples=semantic_examples.get("bad", [])
                     )
-            if HAS_SEMANTIC_LLM and SemanticValidator:
-                self.semantic_validator = SemanticValidator()
+        
+        # L8: LLM validator (separate flag)
+        if enable_llm and HAS_SEMANTIC_LLM and SemanticValidator:
+            model = llm_model or self.schema.get("llm_model")
+            provider = llm_provider or self.schema.get("llm_provider")
+            self.semantic_validator = SemanticValidator(model=model, provider=provider)
         
         # Results storage
         self.results = {
@@ -166,13 +171,22 @@ class ValidationPipeline:
         self._run_pattern_detection(df)
         
         # =====================================================================
-        # LAYER 5, 7-8: ML-BASED (Optional)
+        # LAYER 5, 7: ML-BASED (Optional)
         # =====================================================================
         if self.enable_ml:
-            print("  [L5,L7-L8] Running ML-based validation...")
+            print("  [L5,L7] Running ML-based validation...")
             self._run_ml_validation(df, baseline)
         else:
-            print("  [L5,L7-L8] ML validation: skipped (not enabled)")
+            print("  [L5,L7] ML validation: skipped (not enabled)")
+        
+        # =====================================================================
+        # LAYER 8: LLM VALIDATION (Separate flag)
+        # =====================================================================
+        if self.enable_llm:
+            print("  [L8] Running LLM validation...")
+            self._run_llm_validation(df)
+        else:
+            print("  [L8] LLM validation: skipped (use --llm to enable)")
         
         return self.results
     
@@ -254,8 +268,58 @@ class ValidationPipeline:
                             issue["field"] = field
                             self.results["semantic_issues"].append(issue)
         
-        # L8: LLM-based semantic validation (future)
-        pass
+
+    def _run_llm_validation(self, df: pd.DataFrame):
+        """
+        Layer 8: LLM-based factual and consistency checks.
+        
+        Sample rate (default 5%) applies to all L8 checks.
+        Schema config (llm_validate) specifies which fields to verify on sampled rows.
+        """
+        import random
+        
+        llm_config = self.schema.get("llm_validate", [])
+        sample_rate = self.schema.get("llm_sample_rate", 0.05)
+        
+        if not llm_config:
+            print("    No llm_validate config in schema, skipping")
+            return
+        
+        # Sample rows (5% by default)
+        sample_count = max(1, int(len(df) * sample_rate))
+        sampled_indices = set(random.sample(list(df.index), sample_count)) if len(df) > 0 else set()
+        
+        print(f"    Sampling {len(sampled_indices)}/{len(df)} rows ({sample_rate*100:.0f}%)")
+        print(f"    Checking fields: {llm_config}")
+        
+        checked = 0
+        issues_found = 0
+        
+        for idx in sampled_indices:
+            row_dict = df.loc[idx].to_dict()
+            
+            # Check each configured field combo
+            for config in llm_config:
+                fields = config.split("+")
+                if all(f in row_dict for f in fields):
+                    result = self.semantic_validator.validate_factual_accuracy(
+                        row_dict, fields, self.domain
+                    )
+                    checked += 1
+                    
+                    if not result.get("valid"):
+                        issues_found += 1
+                        for issue_msg in result.get("issues", []):
+                            self.results["semantic_issues"].append({
+                                "type": "FACTUAL_ERROR",
+                                "row_id": idx,
+                                "field": "+".join(fields),
+                                "message": issue_msg,
+                                "confidence": result.get("confidence", 0),
+                                "method": "llm_factual"
+                            })
+        
+        print(f"    Checked {checked} field combos, found {issues_found} issues")
     
     def get_summary(self) -> dict:
         """Get a summary of validation results."""

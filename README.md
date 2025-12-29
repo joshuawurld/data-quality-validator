@@ -1,21 +1,31 @@
-# Scraped Data Quality Validator
+# 🛡️ Data Quality Validator
+**8-layer validation pipeline with AI-powered fact-checking and conversational issue analysis.**
 
-A comprehensive data quality validation system for web-scraped data that goes beyond structural validation to catch semantic, domain-specific, and cross-field issues that existing tools miss.
+Catch silent scraping failures before they reach production. From schema rules to LLM factual verification—then chat with your results to understand what went wrong and why.
 
 ---
 
 ## The Problem
 
-Web scrapers fail silently. A site changes layout, you get soft-blocked, or data drifts — but HTTP returns 200 and your pipeline looks "fine." Bad data reaches downstream systems.
+Web scrapers fail silently. A site changes layout, you get soft-blocked, or data drifts—but HTTP returns 200 and your pipeline looks "fine." Issues aren't always easy to spot with traditional data quality checks, especially when you're pulling data in batches. Without a statistical layer to probe for changes between batches, things get harder to track. More errors slip through undetected.
 
-Existing tools like **Spidermon** catch structural issues but miss:
-- Semantically invalid data (CAPTCHA messages in description fields)
-- Domain-implausible values (50,000GB RAM for a laptop)
-- Cross-field inconsistencies (in_stock: true but stock_count: 0)
-- World knowledge violations (Pride and Prejudice by "Charles Dickens")
+Then there's the challenge of actually *interacting* with your issues. Most tools give you a report and leave you to figure it out. With powerful AI tools now available, wouldn't it be useful to just *ask* what's wrong with your data?
 
-**Value Proposition:**
-> "Spidermon tells you your scrape ran. This tells you your data is actually right."
+Existing tools like **[Spidermon](https://github.com/scrapinghub/spidermon)** are excellent for what they do—monitoring spider execution *during* the scrape, validating items against schemas, tracking field coverage, and alerting when things go wrong. If you need solid structural validation integrated with Scrapy, it's a great choice.
+
+This project takes a different approach: **post-scrape validation**. Feed it any JSON/CSV data (however you collected it) and it runs 8 layers of checks independently.
+
+Statistical rigor across batches, semantic pattern detection, LLM-powered fact-checking, and the ability to *talk to your data* in natural language—that's where this project comes in.
+
+**This validator catches:**
+- 🤖 **CAPTCHA text** sitting in your description fields
+- 📊 **Impossible values** (50,000GB RAM, books with 2 pages)
+- 🔗 **Cross-field contradictions** (`in_stock: true` but `price: null`)
+- 📚 **Factual errors** ("Pride and Prejudice by Charles Dickens")
+
+From schema violations to LLM-verified facts, with an AI agent (local or API) you can chat with to explore issues, get examples, and understand root causes. I'm continuing to refine it—making it more general, more robust across different domains.
+
+Below is the framework I developed:
 
 ---
 
@@ -25,7 +35,7 @@ This project implements a comprehensive taxonomy for classifying data quality is
 
 ### Framework Dimensions
 
-The framework classifies every issue across four dimensions:
+The framework classifies every issue across four dimensions, mapping well onto standard DAMA data quality dimensions with extensions for unstructured and scraped data:
 
 | Dimension | Question | Options |
 |-----------|----------|---------|
@@ -214,6 +224,7 @@ Based on Monte Carlo's production data quality framework — three independent s
 | **Cross-field rules** | ⚠️ Custom | ✅ Built-in |
 | **World knowledge** | ❌ | ✅ (LLM) |
 | **Embedding drift** | ❌ | ✅ |
+| **Interactive issue analysis** | ❌ | ✅ (Agent Chat) |
 
 ---
 
@@ -236,8 +247,9 @@ Based on Monte Carlo's production data quality framework — three independent s
 | Statistical checks | pandas, numpy | ✅ |
 | Schema validation | Custom + JSON Schema | ✅ |
 | Embeddings | sentence-transformers | ✅ |
-| Local LLM | Ollama + Llama 3.1 | ✅ |
-| API LLM (optional) | anthropic / openai | ❌ |
+| Local LLM | Ollama (Llama 3.1, etc.) | ✅ |
+| API LLM | OpenRouter (Claude, GPT-4, etc.) | ❌ |
+| Agent Chat | Function-calling LLM + 7 tools | ✅/❌ |
 | Drift detection | evidently | ✅ |
 
 ---
@@ -246,48 +258,50 @@ Based on Monte Carlo's production data quality framework — three independent s
 
 ```
 /data-quality-validator
-├── README.md
+├── cli.py                       # Main CLI interface
 ├── schemas/
-│   ├── books/
-│   │   ├── schema.json          # Field definitions & constraints
-│   │   └── rules.py             # Domain-specific validation rules
-│   └── ecommerce_product/
-│       ├── schema.json
-│       └── rules.py
+│   ├── books/schema.json        # Field definitions & constraints
+│   └── ecommerce_product/schema.json
 ├── validators/
-│   ├── rules.py                 # L0: Domain constraint validation
-│   ├── stats.py                 # L1: Batch statistics
-│   ├── filters.py               # L2: Row-level filtering
-│   ├── embeddings.py            # L3: Drift detection
-│   └── semantic.py              # L4: LLM + pattern detection
+│   ├── rules.py                 # L0-L1: Schema + domain rules
+│   ├── stats.py                 # L2: Batch statistics
+│   ├── filters.py               # L3: Row-level filtering
+│   ├── embeddings.py            # L5, L7: Drift + similarity
+│   └── semantic.py              # L6, L8: Patterns + LLM
+├── agents/
+│   ├── tools.py                 # 7 analysis tools for chat
+│   └── chat.py                  # Agent loop + OpenRouter/Ollama
 ├── core/
 │   ├── taxonomy.py              # Issue classification framework
-│   ├── pipeline.py              # Main orchestration
-│   └── report.py                # Output formatting
-├── test_data/
-│   ├── books_dirty.json         # 20 rows with known issues
-│   └── ecommerce_dirty.json     # 20 rows with known issues
-└── examples/
-    └── run_validation.py        # Example usage
+│   └── pipeline.py              # Main orchestration (L0-L8)
+└── test_data/
+    └── books_dirty.json         # 20 rows with known issues
 ```
 
 ---
 
 ## Usage
 
-```python
-from core.pipeline import ValidationPipeline
-from core.report import generate_text_report
+```bash
+# Basic validation (L0-L6)
+python cli.py validate schemas/books/schema.json test_data/books_dirty.json -v
 
-# Initialize with schema
-pipeline = ValidationPipeline("schemas/ecommerce_product/schema.json")
+# With ML layers (L0-L7: adds embedding similarity)
+python cli.py validate schemas/books/schema.json test_data/books_dirty.json -v --ml
 
-# Run validation
-results = pipeline.validate_batch("test_data/ecommerce_dirty.json")
+# With LLM validation (L0-L8: adds factual checking)
+python cli.py validate schemas/books/schema.json test_data/books_dirty.json -v --llm
 
-# Generate report
-report = generate_text_report(results, "ecommerce_product")
-print(report)
+# Specify LLM provider and model
+python cli.py validate schemas/books/schema.json test_data/books_dirty.json --llm --llm-provider openrouter --llm-model anthropic/claude-3.5-sonnet
+```
+
+After validation, you'll be prompted to chat with results:
+```
+💬 Would you like to chat about these results? [y/N]: y
+
+You: What are the most common issues?
+Assistant: Based on the validation results, the top issues are...
 ```
 
 ---
@@ -295,18 +309,36 @@ print(report)
 ## Installation
 
 ```bash
-# Clone the repository
-git clone https://github.com/yourusername/data-quality-validator.git
+git clone https://github.com/joshuawurld/data-quality-validator.git
 cd data-quality-validator
 
-# Install dependencies
+# Create virtual environment (recommended)
+python -m venv venv
+source venv/bin/activate  # Windows: venv\Scripts\activate
+
 pip install -r requirements.txt
+```
 
-# Optional: Install sentence-transformers for embedding drift detection
-pip install sentence-transformers
+### LLM Setup (for L8 + Agent Chat)
 
-# Optional: Install ollama for local LLM semantic validation
-# See: https://ollama.ai
+**Option A: Local (Ollama)**
+```bash
+# Install Ollama: https://ollama.ai
+ollama pull llama3.1:8b
+```
+
+**Option B: API (OpenRouter)**
+```bash
+# Copy and edit .env
+cp .env.example .env
+```
+
+```env
+# .env
+OPENROUTER_API_KEY=sk-or-v1-your-key-here
+LLM_MODEL=meta-llama/llama-3.1-8b-instruct    # For L8 validation
+CHAT_MODEL=anthropic/claude-3.5-sonnet         # For Agent Chat (optional)
+LLM_PROVIDER=openrouter
 ```
 
 ---

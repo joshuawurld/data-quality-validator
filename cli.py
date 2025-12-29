@@ -214,7 +214,16 @@ def cmd_validate(args):
     
     try:
         enable_ml = getattr(args, 'ml', False)
-        pipeline = ValidationPipeline(str(schema_path), enable_ml=enable_ml)
+        enable_llm = getattr(args, 'llm', False)
+        llm_model = getattr(args, 'llm_model', None)
+        llm_provider = getattr(args, 'llm_provider', None)
+        pipeline = ValidationPipeline(
+            str(schema_path), 
+            enable_ml=enable_ml,
+            enable_llm=enable_llm,
+            llm_model=llm_model,
+            llm_provider=llm_provider
+        )
         results = pipeline.validate_batch(str(data_path))
     except Exception as e:
         print(f"{Colors.RED}Error during validation: {e}{Colors.RESET}")
@@ -260,14 +269,18 @@ def cmd_validate(args):
                 print(f"  {Colors.DIM}... and {len(results['rule_violations']) - 20} more{Colors.RESET}")
         
         if results.get('semantic_issues'):
-            print_subheader(f"Semantic Issues - L7 ({len(results['semantic_issues'])})")
-            for issue in results['semantic_issues'][:10]:
+            print_subheader(f"Semantic & Factual Issues - L7/L8 ({len(results['semantic_issues'])})")
+            for issue in results['semantic_issues'][:15]:
                 row_id = issue.get('row_id', '?')
                 field = issue.get('field', '?')
-                issue_type = issue.get('type', 'SUSPICIOUS')
+                issue_type = issue.get('type', issue.get('issue', ['SUSPICIOUS'])[0] if isinstance(issue.get('issue'), list) else 'SUSPICIOUS')
                 confidence = issue.get('confidence', 0)
                 method = issue.get('method', 'unknown')
-                print(f"  {Colors.CYAN}[{issue_type}]{Colors.RESET} Row {row_id}, '{field}' (conf: {confidence:.2f}, {method})")
+                message = issue.get('message', '')
+                
+                color = Colors.MAGENTA if "llm" in method else Colors.CYAN
+                msg_str = f": {message}" if message else ""
+                print(f"  {color}[{issue_type}]{Colors.RESET} Row {row_id}, '{field}' (conf: {confidence:.2f}, {method}){msg_str}")
         
         if results.get('pattern_issues'):
             print_subheader(f"Pattern Issues - L6 ({len(results['pattern_issues'])})")
@@ -351,15 +364,52 @@ def cmd_validate(args):
     
     # Final verdict
     print_header("Result")
+    exit_code = 0
     if report['errors'] > 0:
         print(f"\n{Colors.RED}{Colors.BOLD}✗ FAILED{Colors.RESET} - {report['errors']} error(s) found")
-        sys.exit(1)
+        exit_code = 1
     elif report['warnings'] > 0:
         print(f"\n{Colors.YELLOW}{Colors.BOLD}⚠ PASSED WITH WARNINGS{Colors.RESET} - {report['warnings']} warning(s)")
-        sys.exit(0)
     else:
         print(f"\n{Colors.GREEN}{Colors.BOLD}✓ PASSED{Colors.RESET} - No issues found")
-        sys.exit(0)
+    
+    # Offer chat mode if issues found and terminal is interactive
+    if report['total_issues'] > 0 and sys.stdout.isatty():
+        print(f"\n{Colors.DIM}─────────────────────────────────────────{Colors.RESET}")
+        try:
+            chat_prompt = input(f"{Colors.CYAN}Would you like to chat about these results? [y/N]: {Colors.RESET}").strip().lower()
+            if chat_prompt in ('y', 'yes'):
+                _start_chat(results, schema, data_path)
+        except (KeyboardInterrupt, EOFError):
+            pass
+    
+    sys.exit(exit_code)
+
+
+def _start_chat(results: dict, schema: dict, data_path: str):
+    """Start interactive chat with validation results."""
+    try:
+        from agents.chat import ChatAgent
+    except ImportError as e:
+        print(f"{Colors.RED}Chat not available: {e}{Colors.RESET}")
+        print(f"{Colors.DIM}Install with: pip install httpx python-dotenv{Colors.RESET}")
+        return
+    
+    # Load original data for examples
+    try:
+        with open(data_path) as f:
+            data_json = json.load(f)
+        data = data_json.get("data", data_json) if isinstance(data_json, dict) else data_json
+    except Exception:
+        data = []
+    
+    try:
+        agent = ChatAgent(results, schema, data, verbose=True)
+        agent.run_interactive()
+    except ValueError as e:
+        print(f"{Colors.RED}Chat error: {e}{Colors.RESET}")
+    except Exception as e:
+        print(f"{Colors.RED}Chat failed: {e}{Colors.RESET}")
 
 
 def cmd_info(args):
@@ -420,6 +470,9 @@ Examples:
     validate_parser.add_argument('-v', '--verbose', action='store_true', help='Show detailed issue list')
     validate_parser.add_argument('-s', '--stats', action='store_true', help='Show batch statistics')
     validate_parser.add_argument('--ml', action='store_true', help='Enable ML-based validation (L5 drift, L7 similarity)')
+    validate_parser.add_argument('--llm', action='store_true', help='Enable LLM-based validation (L8 factual checks)')
+    validate_parser.add_argument('--llm-model', default=None, help='LLM model to use (default: llama3.1:8b for ollama, meta-llama/llama-3.1-8b-instruct for openrouter)')
+    validate_parser.add_argument('--llm-provider', default=None, choices=['ollama', 'openrouter'], help='LLM provider (default: from .env or ollama)')
     validate_parser.add_argument('--baseline', help='Path to baseline stats file for comparison')
     validate_parser.add_argument('--output', '-o', help='Output report to JSON file')
     

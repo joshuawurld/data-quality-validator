@@ -4,18 +4,37 @@ Layer 6-8: Semantic validation.
 Uses pattern matching and optionally LLMs for meaning-based checks.
 
 Pattern detection (L6) requires no dependencies.
-LLM validation (L8) requires ollama to be installed and running.
+LLM validation (L8) requires either:
+  - ollama (local): pip install ollama
+  - openrouter (API): set OPENROUTER_API_KEY in .env
 """
 from typing import List, Optional, Dict, Any
 import json
 import re
+import os
+
+# Load .env if available
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
 
 # Optional LLM support
 HAS_OLLAMA = False
+HAS_OPENROUTER = False
+
 try:
     import ollama
     HAS_OLLAMA = True
-except Exception:
+except ImportError:
+    pass
+
+try:
+    import httpx
+    if os.getenv("OPENROUTER_API_KEY"):
+        HAS_OPENROUTER = True
+except ImportError:
     pass
 
 
@@ -139,16 +158,62 @@ class SemanticValidator:
     
     This is Layer 8 in the architecture - use sparingly!
     
+    Supports:
+    - ollama (local): Free, private, requires ollama running
+    - openrouter (API): Paid, many models, requires OPENROUTER_API_KEY
+    
     Design principles:
     - LLM is NOT for validating every row
     - LLM is for: unstructured fields, rule generation, bootstrapping
     - Keep prompts simple and focused
     """
     
-    def __init__(self, model: str = "llama3.1:8b", provider: str = "ollama"):
-        self.model = model
-        self.provider = provider
-        self.available = HAS_OLLAMA
+    OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+    
+    def __init__(self, model: str = None, provider: str = None):
+        # Auto-detect provider from env or use defaults
+        self.provider = provider or os.getenv("LLM_PROVIDER", "ollama")
+        
+        # Set model based on provider
+        if model:
+            self.model = model
+        elif self.provider == "openrouter":
+            self.model = os.getenv("LLM_MODEL", "meta-llama/llama-3.1-8b-instruct")
+        else:
+            self.model = os.getenv("LLM_MODEL", "llama3.1:8b")
+        
+        # Check availability
+        if self.provider == "openrouter":
+            self.available = HAS_OPENROUTER
+            self.api_key = os.getenv("OPENROUTER_API_KEY")
+        else:
+            self.available = HAS_OLLAMA
+            self.api_key = None
+    
+    def _call_llm(self, prompt: str) -> str:
+        """Call LLM via configured provider. Returns raw response content."""
+        if self.provider == "openrouter":
+            response = httpx.post(
+                self.OPENROUTER_URL,
+                headers={
+                    "Authorization": f"Bearer {self.api_key}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": self.model,
+                    "messages": [{"role": "user", "content": prompt}],
+                },
+                timeout=30.0
+            )
+            response.raise_for_status()
+            return response.json()["choices"][0]["message"]["content"]
+        else:
+            # Ollama
+            response = ollama.chat(
+                model=self.model,
+                messages=[{"role": "user", "content": prompt}]
+            )
+            return response["message"]["content"]
     
     def validate_text_field(self, text: str, field_name: str, domain: str) -> dict:
         """
@@ -181,11 +246,8 @@ Respond with JSON only:
 {{"valid": true/false, "issues": ["issue1", "issue2"], "confidence": 0.0-1.0}}"""
 
         try:
-            response = ollama.chat(
-                model=self.model,
-                messages=[{"role": "user", "content": prompt}]
-            )
-            result = self._parse_json_response(response["message"]["content"])
+            content = self._call_llm(prompt)
+            result = self._parse_json_response(content)
             return result
         except Exception as e:
             return {"valid": True, "issues": [f"Validation error: {str(e)}"], "confidence": 0.0}
@@ -213,15 +275,41 @@ Respond with JSON only:
 {{"valid": true/false, "issues": ["issue1", "issue2"], "confidence": 0.0-1.0}}"""
 
         try:
-            response = ollama.chat(
-                model=self.model,
-                messages=[{"role": "user", "content": prompt}]
-            )
-            result = self._parse_json_response(response["message"]["content"])
+            content = self._call_llm(prompt)
+            result = self._parse_json_response(content)
             return result
         except Exception as e:
             return {"valid": True, "issues": [f"Validation error: {str(e)}"], "confidence": 0.0}
     
+    def validate_factual_accuracy(self, row: dict, fields: List[str], domain: str) -> dict:
+        """
+        Verify factual accuracy of specific fields using LLM.
+        Example: check if 'Pride and Prejudice' was actually written by 'Charles Dickens'.
+        """
+        if not self.available:
+            return {"valid": True, "issues": [], "confidence": 0.0}
+        
+        # Extract relevant field values
+        target_data = {f: row.get(f) for f in fields if f in row}
+        
+        prompt = f"""You are a data quality validator for {domain} data.
+Your task is to verify the factual accuracy of the following fields:
+
+{json.dumps(target_data, indent=2)}
+
+Check if these values are factually correct and consistent with real-world knowledge.
+For example, if it's a book, check if the author actually wrote that title.
+
+Respond with JSON only:
+{{"valid": true/false, "issues": ["description of factual error"], "confidence": 0.0-1.0}}"""
+
+        try:
+            content = self._call_llm(prompt)
+            result = self._parse_json_response(content)
+            return result
+        except Exception as e:
+            return {"valid": True, "issues": [f"Validation error: {str(e)}"], "confidence": 0.0}
+
     def _parse_json_response(self, response: str) -> dict:
         """Parse JSON from LLM response, handling markdown code blocks."""
         # Try to extract JSON from code blocks

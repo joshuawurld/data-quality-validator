@@ -39,7 +39,7 @@
     "pages": {
       "type": "integer",
       "required": false,
-      "min": 1,
+      "min": 20,
       "max": 10000
     },
     "isbn": {
@@ -113,5 +113,10 @@
       "Click here for more information",
       "Description pending review"
     ]
-  }
+  },
+  "llm_validate": [
+    "title+author"
+  ],
+  "llm_model": "llama3.1:8b",
+  "llm_sample_rate": 0.10
 }

@@ -43,3 +43,4 @@ validation_report.json
 baselines/
 *docs
 *report*
+.env
